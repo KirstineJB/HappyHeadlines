@@ -1,0 +1,262 @@
+
+services:
+
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: mssql
+    environment:
+      - ACCEPT_EULA=Y
+      - SA_PASSWORD=YourStrong!Passw0rd
+    ports:
+      - "14333:1433"
+    healthcheck:
+
+      test: ["CMD-SHELL", "/opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P $$SA_PASSWORD -Q 'SELECT 1' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - mssql-data:/var/opt/mssql
+    restart: unless-stopped
+
+
+  db-init:
+    image: mcr.microsoft.com/mssql-tools
+    depends_on:
+      mssql:
+        condition: service_healthy
+    volumes:
+      - ./init-databases.sql:/init/init-databases.sql:ro
+    entrypoint: ["/bin/bash","-c"]
+    command: >
+      "until /opt/mssql-tools/bin/sqlcmd -S mssql -U sa -P 'YourStrong!Passw0rd' -Q 'SELECT 1' ;
+       do echo 'waiting for sql...'; sleep 2; done;
+       /opt/mssql-tools/bin/sqlcmd -S mssql -U sa -P 'YourStrong!Passw0rd' -i /init/init-databases.sql;
+       echo 'DB init done.'"
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672" # http://localhost:15672 (guest/guest)
+    restart: unless-stopped
+
+  zipkin:
+    image: openzipkin/zipkin:2
+    container_name: zipkin
+    ports:
+      - "9411:9411"   # http://localhost:9411/zipkin
+    restart: unless-stopped
+
+  seq:
+    image: datalust/seq:2024.3
+    container_name: seq
+    environment:
+      - ACCEPT_EULA=Y
+    ports:
+      - "5341:80"     # http://localhost:5341
+    volumes:
+      - seq-data:/data
+    restart: unless-stopped
+
+
+
+  article-service-1:
+    build:
+      context: ./ArticleService
+      dockerfile: Dockerfile
+    environment:
+      - DOTNET_ENVIRONMENT=Docker
+      - ASPNETCORE_URLS=http://+:8080
+    depends_on:
+      mssql:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    expose:
+      - "8080"
+    restart: unless-stopped
+
+  article-service-2:
+    build:
+      context: ./ArticleService
+      dockerfile: Dockerfile
+    environment:
+      - DOTNET_ENVIRONMENT=Docker
+      - ASPNETCORE_URLS=http://+:8080
+    depends_on:
+      mssql:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    expose:
+      - "8080"
+    restart: unless-stopped
+
+  article-service-3:
+    build:
+      context: ./ArticleService
+      dockerfile: Dockerfile
+    environment:
+      - DOTNET_ENVIRONMENT=Docker
+      - ASPNETCORE_URLS=http://+:8080
+    depends_on:
+      mssql:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    expose:
+      - "8080"
+    restart: unless-stopped
+
+  ui-service:
+    build:
+      context: ./UiService
+      dockerfile: Dockerfile
+    environment:
+      - DOTNET_ENVIRONMENT=Docker
+      - ASPNETCORE_URLS=http://+:8080
+    depends_on:
+      - article-service-1
+      - article-service-2
+      - article-service-3
+    expose:
+      - "8080"
+    restart: unless-stopped
+
+  profanity-service:
+    build:
+      context: ./ProfanityService
+      dockerfile: Dockerfile
+    environment:
+      - DOTNET_ENVIRONMENT=Docker
+      - ASPNETCORE_URLS=http://+:8080
+      - INSTANCE_NAME=profanity-service
+    depends_on:
+      mssql:
+        condition: service_healthy
+    expose:
+      - "8080"
+    restart: unless-stopped
+
+  comment-service:
+    build:
+      context: ./CommentService
+      dockerfile: Dockerfile
+    environment:
+      - DOTNET_ENVIRONMENT=Docker
+      - ASPNETCORE_URLS=http://+:8080
+      - INSTANCE_NAME=comment-service-1
+      - PROFANITY_BASE=http://profanity-service:8080/
+    depends_on:
+      mssql:
+        condition: service_healthy
+      profanity-service:
+        condition: service_started
+    expose:
+      - "8080"
+    restart: unless-stopped
+
+  draft-service:
+    build:
+      context: ./DraftService
+      dockerfile: Dockerfile
+    environment:
+      - DOTNET_ENVIRONMENT=Docker
+      - ASPNETCORE_URLS=http://+:8080
+
+    depends_on:
+      mssql:
+        condition: service_healthy
+      seq:
+        condition: service_started
+    expose:
+      - "8080"
+    restart: unless-stopped
+  publisher-service:
+    build:
+      context: ./PublisherService
+      dockerfile: Dockerfile
+    environment:
+      - DOTNET_ENVIRONMENT=Docker
+      - ASPNETCORE_URLS=http://+:8080
+      - RABBITMQ__HOST=rabbitmq
+      # Zipkin exporter in code should point to http://zipkin:9411
+    depends_on:
+      - rabbitmq
+    expose:
+      - "8080"
+    restart: unless-stopped
+
+  newsletter-service:
+    build:
+      context: ./NewsletterService
+      dockerfile: Dockerfile
+    environment:
+      - DOTNET_ENVIRONMENT=Docker
+      - ASPNETCORE_URLS=http://+:8080
+      - RABBITMQ__HOST=rabbitmq
+    depends_on:
+      - rabbitmq
+    expose:
+      - "8080"
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server","--appendonly","yes"]
+    ports: ["6379:6379"]
+    volumes: [redis-data:/data]
+    restart: unless-stopped
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.62.0
+    command: ["--redis.addr=redis://redis:6379"]
+    ports: ["9121:9121"]
+    depends_on: [redis]
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ["9090:9090"]
+    depends_on:
+      - article-service-1
+      - article-service-2
+      - article-service-3
+      - comment-service
+      - redis-exporter
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    ports: ["3000:3000"]
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    depends_on: [prometheus]
+    restart: unless-stopped
+
+
+  nginx:
+    image: nginx:alpine
+    container_name: article-lb
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - ui-service
+      - article-service-1
+      - article-service-2
+      - article-service-3
+      - comment-service
+      - profanity-service
+      - draft-service
+    restart: unless-stopped
+
+volumes:
+  mssql-data:
+  seq-data:
+  redis-data:  

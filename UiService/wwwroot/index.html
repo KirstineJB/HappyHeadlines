@@ -1,0 +1,422 @@
+﻿<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <title>HappyHeadlines • UI Service</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <style>
+        body {
+            font-family: system-ui,Arial,sans-serif;
+            max-width: 980px;
+            margin: 24px auto;
+            padding: 0 12px
+        }
+
+        header {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            flex-wrap: wrap
+        }
+
+        select, input, button, textarea {
+            font: inherit;
+            padding: 6px 8px
+        }
+
+        textarea {
+            width: 100%;
+            min-height: 120px
+        }
+
+        .row {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin: 12px 0
+        }
+
+        .card {
+            border: 1px solid #ddd;
+            border-radius: 10px;
+            padding: 12px;
+            margin: 12px 0
+        }
+
+        .muted {
+            color: #666;
+            font-size: .9em
+        }
+
+        code {
+            background: #f6f8fa;
+            padding: 2px 6px;
+            border-radius: 6px
+        }
+
+        .badge {
+            display: inline-block;
+            background: #eef;
+            border: 1px solid #ccd;
+            padding: 2px 6px;
+            border-radius: 6px;
+            margin-left: 6px
+        }
+
+        .pill {
+            display: inline-block;
+            border-radius: 20px;
+            padding: 2px 8px;
+            border: 1px solid #ddd
+        }
+
+        .ok {
+            background: #e9fbe9;
+            border-color: #b8e9b8
+        }
+
+        .warn {
+            background: #fff3cd;
+            border-color: #ffe08a
+        }
+
+        .err {
+            background: #fde2e2;
+            border-color: #f5b5b5
+        }
+
+        .section-tabs {
+            display: flex;
+            gap: 8px;
+            margin-top: 10px;
+        }
+
+        .tab {
+            border: 1px solid #ddd;
+            border-radius: 18px;
+            padding: 6px 10px;
+            cursor: pointer;
+        }
+
+            .tab.active {
+                background: #eef;
+            }
+
+        .hidden {
+            display: none
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h2 style="margin:0">HappyHeadlines</h2>
+        <span class="muted">UI Service</span>
+    </header>
+
+    <!-- Simple tabs so you can switch quickly -->
+    <div class="section-tabs">
+        <span class="tab active" data-tab="articlesTab">Articles</span>
+        <span class="tab" data-tab="draftsTab">Drafts</span>
+    </div>
+
+    <!-- ========== ARTICLES ========== -->
+    <section id="articlesTab">
+        <div class="row">
+            <label>
+                Region:
+                <select id="region">
+                    <option>Global</option>
+                    <option>Europe</option>
+                    <option>Africa</option>
+                    <option>Asia</option>
+                    <option>NorthAmerica</option>
+                    <option>SouthAmerica</option>
+                    <option>Oceania</option>
+                    <option>Antarctica</option>
+                </select>
+            </label>
+            <button id="btn-load">Load latest (10)</button>
+            <span id="profanity-status" class="pill">Profanity: …</span>
+        </div>
+
+        <div id="headers" class="muted"></div>
+        <div id="articles"></div>
+
+        <div class="card">
+            <h3>Create Article</h3>
+            <div class="row"><input id="title" placeholder="Title" size="40" /></div>
+            <div class="row"><input id="author" placeholder="Author" size="30" /></div>
+            <div class="row"><textarea id="content" placeholder="Content"></textarea></div>
+            <div class="row">
+                <label>Published at (UTC): <input id="publishedAt" type="datetime-local" /></label>
+                <button id="btn-create">Create</button>
+            </div>
+            <div id="create-result" class="muted"></div>
+        </div>
+
+        <div id="comments-panel" class="card" style="display:none">
+            <h3>Comments</h3>
+            <div class="muted" id="comments-meta"></div>
+            <div id="comments-list" class="row"></div>
+            <hr />
+            <h4>Post a comment</h4>
+            <div class="row"><input id="c-author" placeholder="Your name (optional)" size="32" /></div>
+            <div class="row"><textarea id="c-body" placeholder="Write something nice… or test profanity/circuit breaker"></textarea></div>
+            <div class="row">
+                <button id="btn-post-comment">Post comment</button>
+                <button id="btn-refresh-comments">Refresh</button>
+            </div>
+            <div id="comment-result" class="muted"></div>
+        </div>
+    </section>
+
+    <!-- ========== DRAFTS ========== -->
+    <section id="draftsTab" class="hidden">
+        <div class="row">
+            <button id="btn-load-drafts">Load drafts (20)</button>
+            <span id="drafts-headers" class="muted"></span>
+        </div>
+
+        <div id="drafts-list"></div>
+
+        <div class="card">
+            <h3 id="draft-form-title">Create Draft</h3>
+            <input type="hidden" id="draft-id" />
+            <div class="row"><input id="draft-title" placeholder="Title" size="40" /></div>
+            <div class="row"><input id="draft-author" placeholder="Author" size="30" /></div>
+            <div class="row"><textarea id="draft-content" placeholder="Draft content here…"></textarea></div>
+            <div class="row">
+                <button id="btn-save-draft">Save</button>
+                <button id="btn-reset-draft" type="button">Reset form</button>
+            </div>
+            <div id="draft-save-result" class="muted"></div>
+        </div>
+    </section>
+
+    <script>
+        /* ======= Common helpers ======= */
+        const headersEl = document.getElementById('headers');
+        const profanityStatus = document.getElementById('profanity-status');
+
+        function escapeHtml(s) { return (s ?? '').replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[m])) }
+        function showHeaders(resp, targetEl) {
+            const xu = resp.headers.get('X-Upstream');
+            const xi = resp.headers.get('X-Instance');
+            (targetEl || headersEl).innerHTML = `Headers:
+        <span class="badge">X-Instance: ${xi ?? '-'}</span>
+        <span class="badge">X-Upstream: ${xu ?? '-'}</span>`;
+        }
+        async function checkProfanityHealth() {
+            try {
+                const r = await fetch(`/api/profanity/check?text=hello`);
+                profanityStatus.className = 'pill ' + (r.ok ? 'ok' : 'warn');
+                profanityStatus.textContent = 'Profanity: ' + (r.ok ? 'reachable' : 'unreachable');
+            } catch { profanityStatus.className = 'pill err'; profanityStatus.textContent = 'Profanity: unreachable'; }
+        }
+
+        /* ======= Articles + Comments (existing) ======= */
+        const listEl = document.getElementById('articles');
+        const commentsPanel = document.getElementById('comments-panel');
+        const commentsMeta = document.getElementById('comments-meta');
+        const commentsList = document.getElementById('comments-list');
+        let currentArticleId = null;
+
+        async function loadLatest() {
+            listEl.innerHTML = 'Loading...';
+            const r = document.getElementById('region').value;
+            const resp = await fetch(`/api/articles?region=${encodeURIComponent(r)}&take=10`);
+            showHeaders(resp);
+            if (!resp.ok) { listEl.innerHTML = 'Failed to load'; return; }
+            const data = await resp.json();
+            if (!Array.isArray(data) || data.length === 0) { listEl.innerHTML = '(no articles)'; return; }
+            listEl.innerHTML = data.map(a => `
+        <div class="card">
+          <strong>${escapeHtml(a.title)}</strong>
+          <span class="muted"> by ${escapeHtml(a.author ?? 'unknown')}</span>
+          <div class="muted">Id: <code>${a.id}</code></div>
+          <p>${escapeHtml((a.content ?? '').slice(0, 180))}${(a.content ?? '').length > 180 ? '…' : ''}</p>
+          <div class="row">
+            <button onclick="viewOne('${a.id}')">View</button>
+            <button onclick="openComments('${a.id}')">Comments</button>
+            <button onclick="delOne('${a.id}')">Delete</button>
+          </div>
+        </div>`).join('');
+        }
+
+        async function viewOne(id) {
+            const r = document.getElementById('region').value;
+            const resp = await fetch(`/api/articles/${id}?region=${encodeURIComponent(r)}`);
+            showHeaders(resp);
+            if (!resp.ok) { alert('Not found'); return; }
+            const a = await resp.json();
+            alert(`Title: ${a.title}\nAuthor: ${a.author}\nPublished: ${a.publishedAt}\n\n${a.content}`);
+        }
+
+        async function delOne(id) {
+            if (!confirm('Delete this article?')) return;
+            const r = document.getElementById('region').value;
+            const resp = await fetch(`/api/articles/${id}?region=${encodeURIComponent(r)}`, { method: 'DELETE' });
+            showHeaders(resp);
+            if (resp.ok) loadLatest();
+        }
+
+        document.getElementById('btn-load').onclick = () => { loadLatest(); checkProfanityHealth(); };
+        document.getElementById('btn-create').onclick = async () => {
+            const r = document.getElementById('region').value;
+            const body = {
+                title: document.getElementById('title').value,
+                author: document.getElementById('author').value,
+                content: document.getElementById('content').value,
+                publishedAt: document.getElementById('publishedAt').value ? new Date(document.getElementById('publishedAt').value).toISOString() : null
+            };
+            const resp = await fetch(`/api/articles?region=${encodeURIComponent(r)}`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+            });
+            showHeaders(resp);
+            const txt = await resp.text();
+            document.getElementById('create-result').innerText = resp.ok ? 'Created' : ('Failed: ' + txt);
+            if (resp.ok) loadLatest();
+        };
+
+        async function openComments(articleId) {
+            currentArticleId = articleId;
+            commentsPanel.style.display = '';
+            commentsMeta.innerHTML = `For article <code>${articleId}</code>`;
+            await refreshComments();
+        }
+        async function refreshComments() {
+            if (!currentArticleId) return;
+            const resp = await fetch(`/api/comments?articleId=${currentArticleId}&take=20`);
+            const ok = resp.ok;
+            const list = ok ? await resp.json() : [];
+            commentsList.innerHTML = ok ? list.map(c => {
+                const flag = c.isFlagged ? `<span class="pill warn">FLAGGED</span> <span class="muted">${escapeHtml(c.moderationReason ?? '')}</span>` : `<span class="pill ok">Clean</span>`;
+                return `<div class="card">
+          <div class="muted">Id: <code>${c.id}</code> • ${new Date(c.createdAt).toISOString()}</div>
+          <div><strong>${escapeHtml(c.author ?? 'anon')}</strong></div>
+          <p>${escapeHtml(c.body)}</p>
+          <div>${flag}</div>
+        </div>`;
+            }).join('') : 'Failed to load comments';
+        }
+        document.getElementById('btn-refresh-comments').onclick = refreshComments;
+        document.getElementById('btn-post-comment').onclick = async () => {
+            if (!currentArticleId) { alert('Open Comments on an article first.'); return; }
+            const payload = {
+                articleId: currentArticleId,
+                author: document.getElementById('c-author').value || null,
+                body: document.getElementById('c-body').value
+            };
+            const resp = await fetch(`/api/comments`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+            });
+            const txt = await resp.text();
+            document.getElementById('comment-result').innerText = resp.ok ? 'Posted' : ('Failed: ' + txt);
+            await refreshComments();
+        };
+
+        /* ======= Drafts ======= */
+        const draftsHeaders = document.getElementById('drafts-headers');
+        const draftsList = document.getElementById('drafts-list');
+        const draftIdEl = document.getElementById('draft-id');
+        const draftTitleEl = document.getElementById('draft-title');
+        const draftAuthorEl = document.getElementById('draft-author');
+        const draftContentEl = document.getElementById('draft-content');
+        const draftSaveResult = document.getElementById('draft-save-result');
+        const draftFormTitle = document.getElementById('draft-form-title');
+
+        function resetDraftForm() {
+            draftIdEl.value = '';
+            draftTitleEl.value = '';
+            draftAuthorEl.value = '';
+            draftContentEl.value = '';
+            draftFormTitle.textContent = 'Create Draft';
+            draftSaveResult.textContent = '';
+        }
+        document.getElementById('btn-reset-draft').onclick = resetDraftForm;
+
+        async function loadDrafts() {
+            draftsList.innerHTML = 'Loading...';
+            const resp = await fetch(`/api/drafts?take=20`);
+            showHeaders(resp, draftsHeaders);
+            if (!resp.ok) { draftsList.innerHTML = 'Failed to load drafts'; return; }
+            const list = await resp.json();
+            draftsList.innerHTML = list.map(d => `
+        <div class="card">
+          <strong>${escapeHtml(d.title)}</strong>
+          <span class="muted"> by ${escapeHtml(d.author ?? 'unknown')}</span>
+          <div class="muted">Id: <code>${d.id}</code> • Updated: ${new Date(d.updatedAt).toISOString()}</div>
+          <p>${escapeHtml((d.content ?? '').slice(0, 180))}${(d.content ?? '').length > 180 ? '…' : ''}</p>
+          <div class="row">
+            <button onclick="editDraft('${d.id}')">Edit</button>
+            <button onclick="deleteDraft('${d.id}')">Delete</button>
+          </div>
+        </div>
+      `).join('');
+        }
+        document.getElementById('btn-load-drafts').onclick = loadDrafts;
+
+        async function editDraft(id) {
+            const resp = await fetch(`/api/drafts/${id}`);
+            showHeaders(resp, draftsHeaders);
+            if (!resp.ok) { alert('Not found'); return; }
+            const d = await resp.json();
+            draftIdEl.value = d.id;
+            draftTitleEl.value = d.title ?? '';
+            draftAuthorEl.value = d.author ?? '';
+            draftContentEl.value = d.content ?? '';
+            draftFormTitle.textContent = 'Edit Draft';
+            window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+        }
+
+        async function deleteDraft(id) {
+            if (!confirm('Delete this draft?')) return;
+            const resp = await fetch(`/api/drafts/${id}`, { method: 'DELETE' });
+            showHeaders(resp, draftsHeaders);
+            if (resp.ok) loadDrafts();
+        }
+
+        document.getElementById('btn-save-draft').onclick = async () => {
+            const id = draftIdEl.value;
+            const payload = {
+                title: draftTitleEl.value,
+                author: draftAuthorEl.value || null,
+                content: draftContentEl.value
+            };
+            if (!payload.title || !payload.content) {
+                draftSaveResult.textContent = 'Title and Content are required.'; return;
+            }
+
+            let resp;
+            if (id) {
+                resp = await fetch(`/api/drafts/${id}`, {
+                    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+                });
+            } else {
+                resp = await fetch(`/api/drafts`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+                });
+            }
+            showHeaders(resp, draftsHeaders);
+            const txt = await resp.text();
+            draftSaveResult.textContent = resp.ok ? 'Saved' : ('Failed: ' + txt);
+            if (resp.ok) { resetDraftForm(); loadDrafts(); }
+        };
+
+        /* ======= Tabs ======= */
+        document.querySelectorAll('.tab').forEach(t => {
+            t.addEventListener('click', () => {
+                document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+                t.classList.add('active');
+                const target = t.dataset.tab;
+                document.querySelectorAll('section').forEach(s => s.classList.add('hidden'));
+                document.getElementById(target).classList.remove('hidden');
+                if (target === 'draftsTab') { loadDrafts(); } else { loadLatest(); }
+            });
+        });
+
+        /* initial */
+        loadLatest(); checkProfanityHealth();
+    </script>
+</body>
+</html>
